@@ -1,0 +1,127 @@
+version: "3.9"
+
+services:
+  # ─── Base de datos ───────────────────────────────────────────
+  db:
+    image: postgres:15-alpine
+    container_name: clima_db
+    environment:
+      POSTGRES_DB: clima
+      POSTGRES_USER: clima_user
+      POSTGRES_PASSWORD: clima_pass
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db-init/init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - clima_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U clima_user -d clima"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ─── Tres instancias de API ──────────────────────────────────
+  api1:
+    build: ./api
+    container_name: clima_api1
+    environment:
+      INSTANCE_NAME: API-1
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: clima
+      DB_USER: clima_user
+      DB_PASS: clima_pass
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - clima_net
+
+  api2:
+    build: ./api
+    container_name: clima_api2
+    environment:
+      INSTANCE_NAME: API-2
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: clima
+      DB_USER: clima_user
+      DB_PASS: clima_pass
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - clima_net
+
+  api3:
+    build: ./api
+    container_name: clima_api3
+    environment:
+      INSTANCE_NAME: API-3
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: clima
+      DB_USER: clima_user
+      DB_PASS: clima_pass
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - clima_net
+
+  # ─── Nginx Load Balancer ─────────────────────────────────────
+  nginx:
+    image: nginx:alpine
+    container_name: clima_nginx
+    ports:
+      - "8080:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - api1
+      - api2
+      - api3
+    networks:
+      - clima_net
+
+  # ─── Simulador de sensores ────────────────────────────────────
+  sensor:
+    build: ./sensor
+    container_name: clima_sensor
+    environment:
+      API_URL: http://nginx/temperatura
+      INTERVAL_SECONDS: 30
+    depends_on:
+      - nginx
+    networks:
+      - clima_net
+
+  # ─── Jupyter Notebook ─────────────────────────────────────────
+  jupyter:
+    image: jupyter/scipy-notebook:latest
+    container_name: clima_jupyter
+    ports:
+      - "8888:8888"
+    environment:
+      JUPYTER_ENABLE_LAB: "yes"
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: clima
+      DB_USER: clima_user
+      DB_PASS: clima_pass
+    volumes:
+      - ./notebook:/home/jovyan/work
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - clima_net
+    command: >
+      start-notebook.sh --NotebookApp.token='' --NotebookApp.password=''
+
+networks:
+  clima_net:
+    driver: bridge
+
+volumes:
+  pgdata:
